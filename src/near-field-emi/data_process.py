@@ -72,10 +72,19 @@ def round_one_digit(num: float):
 
 
 def remove_background(backmeas: pd.DataFrame, mainmeas: pd.DataFrame):
-    backmeas["f"] = backmeas["f"].apply(round_one_digit)
-    mainmeas["f"] = mainmeas["f"].apply(round_one_digit)
-    mainmeas["a"] = mainmeas["a"] - backmeas["a"]
-    return mainmeas
+    # CSV files can arrive in different directory orders for the two scans.
+    keys = ["x", "y", "f"]
+    background = backmeas.assign(f=backmeas["f"].apply(round_one_digit))
+    main = mainmeas.assign(f=mainmeas["f"].apply(round_one_digit))
+    for scan in (main, background):
+        if scan[keys].isna().any().any() or scan.duplicated(keys).any():
+            raise ValueError("Each scan needs a unique position and frequency per sample")
+    samples = pd.MultiIndex.from_frame(main[keys])
+    levels = background.set_index(keys)["a"]
+    if len(samples) != len(levels) or not samples.isin(levels.index).all():
+        raise ValueError("Background and measurement must cover the same positions and frequencies")
+    main["a"] = main["a"] - levels.reindex(samples).to_numpy()
+    return main
 
 
 def integrate_amplitude_squared(measurement: pd.DataFrame, frequency_ranges: list):
